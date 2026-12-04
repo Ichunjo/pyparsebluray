@@ -1,0 +1,78 @@
+[build-system]
+requires = ["hatchling>=1.32.0", "uv-dynamic-versioning>=0.14.0"]
+build-backend = "hatchling.build"
+
+
+[project]
+name = "pyparsebluray"
+description = "Parse and extract binary data from bluray files"
+readme = "README.md"
+license-files = ["LICENSE"]
+authors = [{ name = "Vardë", email = "ichunjo.le.terrible@gmail.com" }]
+requires-python = ">=3.12"
+classifiers = [
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Typing :: Typed",
+]
+dependencies = []
+dynamic = ["version"]
+
+[project.urls]
+"Source Code" = "https://github.com/Ichunjo/pyparsebluray"
+
+[dependency-groups]
+dev = ["pyrefly>=1.5.2, <1.6.0", "ruff>=0.17.0, <0.18.0"]
+
+[tool.hatch.version]
+source = "uv-dynamic-versioning"
+
+[tool.uv-dynamic-versioning]
+bump = true
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.format]
+docstring-code-format = true
+
+[tool.ruff.lint]
+extend-select = [
+    "ASYNC",
+    "C4",
+    "LOG",
+    "G",
+    "PYI",
+    "PT",
+    "PTH",
+    "RSE",
+    "RET",
+    "SIM",
+    "ICN",
+    "ISC",
+    "N",
+    "NPY",
+    "PERF",
+    "E",
+    "ERA",
+    "EXE",
+    "UP",
+    "FURB",
+    "RUF",
+]
+ignore = ["B009", "B010"]
+
+[tool.pyrefly]
+preset = "strict"
+min-severity = "info"
+
+[tool.pyrefly.errors]
+missing-override-decorator = "error"
+redundant-cast = "error"
+implicit-any-lambda = "ignore"
+no-any-return = "error"
+no-any-return-explicit = "ignore"
+untyped-function-decorator = "error"
+untyped-class-decorator = "error"
