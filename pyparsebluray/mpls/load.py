@@ -1,16 +1,20 @@
 """
 Public loading functions.
 
-Each function reads one object from the current position of ``mpls``,
-then leaves the stream right after that object.
+``load_mpls`` reads a whole file.
+The other functions read one object from the current position of ``mpls``,
+then leave the stream right after that object.
 """
 
+from os import PathLike
+from pathlib import Path
 from typing import BinaryIO
 
 from .._reader import BinaryReader
 from .app_info_playlist import AppInfoPlaylist
 from .extension_data import ExtensionData
 from .movie_playlist import MoviePlaylist
+from .mpls_file import Mpls
 from .playlist import Playlist
 from .playlist_mark import PlaylistMarks
 
@@ -18,9 +22,24 @@ __all__ = [
     "load_app_info_playlist",
     "load_extention_data",
     "load_movie_playlist",
+    "load_mpls",
     "load_playlist",
     "load_playlist_mark",
 ]
+
+
+def load_mpls(file: str | PathLike[str] | BinaryIO) -> Mpls:
+    """
+    Load a whole mpls file.
+
+    ``file`` is either a path, or a binary stream opened by the caller.
+    A stream is read from offset 0 and is not closed.
+    """
+    if isinstance(file, (str, PathLike)):
+        with Path(file).open("rb") as stream:
+            return Mpls.parse(stream)
+
+    return Mpls.parse(file)
 
 
 def load_movie_playlist(mpls: BinaryIO) -> MoviePlaylist:

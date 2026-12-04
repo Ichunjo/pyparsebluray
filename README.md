@@ -10,6 +10,24 @@ pip install pyparsebluray
 
 # Example
 
+Load a whole playlist file at once:
+
+```py
+from pyparsebluray import mpls
+
+playlist_file = mpls.load_mpls("/BD-ROM/BDMV/PLAYLIST/00001.mpls")
+
+for play_item in playlist_file.playlist.play_items:
+    print(play_item.clip_information_filename, play_item.intime, play_item.outtime)
+
+for mark in playlist_file.playlist_marks.playlist_marks:
+    print(mark.mark_timestamp)
+```
+
+`load_mpls` also accepts a binary file you have already opened.
+
+Or load each part separately:
+
 ```py
 import os
 

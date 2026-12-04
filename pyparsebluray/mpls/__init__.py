@@ -6,10 +6,12 @@ from .load import (
     load_app_info_playlist,
     load_extention_data,
     load_movie_playlist,
+    load_mpls,
     load_playlist,
     load_playlist_mark,
 )
 from .movie_playlist import MoviePlaylist
+from .mpls_file import Mpls
 from .play_item import (
     AUDIO_FORMAT,
     CHARACTER_CODE,
@@ -47,6 +49,7 @@ __all__ = [
     "ExtensionData",
     "ExtensionDataEntry",
     "MoviePlaylist",
+    "Mpls",
     "MultiClipEntry",
     "PlayItem",
     "Playlist",
@@ -61,6 +64,7 @@ __all__ = [
     "load_app_info_playlist",
     "load_extention_data",
     "load_movie_playlist",
+    "load_mpls",
     "load_playlist",
     "load_playlist_mark",
 ]
