@@ -1,34 +1,38 @@
 """https://github.com/lw/BluRay/wiki/PlayList"""
 
+from dataclasses import dataclass
 from typing import Self
 
-from .movie_playlist import MplsObject
+from .._reader import BinaryReader
 from .play_item import PlayItem
 from .sub_path import SubPath
 
+__all__ = ["Playlist"]
 
-class Playlist(MplsObject):
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Playlist:
     """https://github.com/lw/BluRay/wiki/PlayList"""
 
     length: int
-    nb_play_items: int | None
-    nb_sub_paths: int | None
-    play_items: list[PlayItem] | None
-    sub_paths: list[SubPath] | None
+    nb_play_items: int
+    nb_sub_paths: int
+    play_items: list[PlayItem]
+    sub_paths: list[SubPath]
 
-    def load(self) -> Self:
-        pos = self._get_pos()
+    @classmethod
+    def parse(cls, reader: BinaryReader) -> Self:
+        with reader.sized_object(4) as length:
+            reader.skip(2)  # 16 bits - reserved
+            nb_play_items = reader.u16()
+            nb_sub_paths = reader.u16()
+            play_items = [PlayItem.parse(reader) for _ in range(nb_play_items)]
+            sub_paths = [SubPath.parse(reader) for _ in range(nb_sub_paths)]
 
-        (self.length,) = self._unpack_byte(4)  # 4 bytes - 32 bits
-
-        if self.length != 0:
-            self.mpls.read(2)  # 2 bytes - 16 bits
-            (self.nb_play_items,) = self._unpack_byte(2)  # 2 bytes - 16 bits
-            (self.nb_sub_paths,) = self._unpack_byte(2)  # 2 bytes - 16 bits
-
-            self.play_items = [PlayItem(self.mpls).load() for _ in range(self.nb_play_items)]
-            self.sub_paths = [SubPath(self.mpls).load() for _ in range(self.nb_sub_paths)]
-
-        self.mpls.seek(pos + self.length + 4)
-
-        return self
+        return cls(
+            length=length,
+            nb_play_items=nb_play_items,
+            nb_sub_paths=nb_sub_paths,
+            play_items=play_items,
+            sub_paths=sub_paths,
+        )

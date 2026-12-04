@@ -1,12 +1,19 @@
 """https://github.com/lw/BluRay/wiki/PlayListMark"""
 
+from dataclasses import dataclass
 from typing import NamedTuple, Self
 
-from .movie_playlist import MplsObject
+from .._reader import BinaryReader
+
+__all__ = ["PlaylistMark", "PlaylistMarks"]
 
 
 class PlaylistMark(NamedTuple):
-    """https://github.com/lw/BluRay/wiki/PlayListMark"""
+    """
+    https://github.com/lw/BluRay/wiki/PlayListMark
+
+    ``mark_timestamp`` and ``duration`` are in 45 kHz ticks.
+    """
 
     mark_type: int
     ref_to_play_item_id: int
@@ -15,36 +22,29 @@ class PlaylistMark(NamedTuple):
     duration: int
 
 
-class PlaylistMarks(MplsObject):
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PlaylistMarks:
     """https://github.com/lw/BluRay/wiki/PlayListMark"""
 
     length: int
-    nb_playlist_marks: int | None
-    playlist_marks: list[PlaylistMark] | None
+    nb_playlist_marks: int
+    playlist_marks: list[PlaylistMark]
 
-    def load(self) -> Self:
-        pos = self._get_pos()
+    @classmethod
+    def parse(cls, reader: BinaryReader) -> Self:
+        with reader.sized_object(4) as length:
+            nb_playlist_marks = reader.u16()
+            playlist_marks: list[PlaylistMark] = []
 
-        (self.length,) = self._unpack_byte(4)  # 4 bytes - 32 bits
+            for _ in range(nb_playlist_marks):
+                reader.skip(1)  # 8 bits - reserved
+                mark_type = reader.u8()
+                ref_to_play_item_id = reader.u16()
+                mark_timestamp = reader.u32()
+                entry_espid = reader.u16()
+                duration = reader.u32()
+                playlist_marks.append(
+                    PlaylistMark(mark_type, ref_to_play_item_id, mark_timestamp, entry_espid, duration)
+                )
 
-        if self.length != 0:
-            (self.nb_playlist_marks,) = self._unpack_byte(2)  # 2 bytes - 16 bits
-
-            self.playlist_marks = []
-
-            if self.nb_playlist_marks > 0:
-                for _ in range(self.nb_playlist_marks):
-                    self.mpls.read(1)  # 1 byte - 8 bits - Reserved
-                    (mark_type,) = self._unpack_byte(1)  # 1 byte - 8 bits
-                    (ref_to_play_item_id,) = self._unpack_byte(2)  # 2 bytes - 16 bits
-                    (mark_timestamp,) = self._unpack_byte(4)  # 4 bytes - 32 bits
-                    (entry_espid,) = self._unpack_byte(2)  # 2 bytes - 16 bits
-                    (duration,) = self._unpack_byte(4)  # 4 bytes - 32 bits
-
-                    self.playlist_marks.append(
-                        PlaylistMark(mark_type, ref_to_play_item_id, mark_timestamp, entry_espid, duration)
-                    )
-
-        self.mpls.seek(pos + self.length + 4)
-
-        return self
+        return cls(length=length, nb_playlist_marks=nb_playlist_marks, playlist_marks=playlist_marks)

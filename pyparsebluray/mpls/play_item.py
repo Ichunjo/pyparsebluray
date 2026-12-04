@@ -1,121 +1,30 @@
 """https://github.com/lw/BluRay/wiki/PlayItem"""
 
+import warnings
+from dataclasses import dataclass, replace
 from fractions import Fraction
-from typing import NamedTuple, Optional, Self
+from typing import NamedTuple, Self
 
-from .movie_playlist import MplsObject
+from .._reader import BinaryReader
+from ..exceptions import PyParseBlurayWarning
+from .uo_mask_table import UOMaskTable
 
-
-class StreamEntry(MplsObject):
-    """https://github.com/lerks/BluRay/wiki/StreamEntry"""
-
-    length: int
-    stream_type: int | None
-    ref_to_stream_pid: str | None
-    ref_to_sub_path_id: int | None
-    ref_to_sub_clip_id: int | None
-
-    def load(self) -> Self:
-        pos = self._get_pos()
-
-        (self.length,) = self._unpack_byte(1)  # 1 byte - 8 bits
-
-        if self.length != 0:
-            (self.stream_type,) = self._unpack_byte(1)  # 1 byte - 8 bits
-
-            if self.stream_type == 0x01:
-                (ref,) = self._unpack_byte(2)  # 2 bytes - 16 bits
-                self.ref_to_stream_pid = f"0x{ref:<04x}"
-
-            elif self.stream_type == 0x02:
-                (self.ref_to_sub_path_id,) = self._unpack_byte(1)  # 1 byte - 8 bits
-                (self.ref_to_sub_clip_id,) = self._unpack_byte(1)  # 1 byte - 8 bits
-                (ref,) = self._unpack_byte(2)  # 2 bytes - 16 bits
-                self.ref_to_stream_pid = f"0x{ref:<04x}"
-
-            elif self.stream_type in {0x03, 0x04}:
-                (self.ref_to_sub_path_id,) = self._unpack_byte(1)  # 1 byte - 8 bits
-                (ref,) = self._unpack_byte(2)  # 2 bytes - 16 bits
-                self.ref_to_stream_pid = f"0x{ref:<04x}"
-
-            else:
-                print("WARNING: stream_type was not a recognised value", self.stream_type)
-
-        self.mpls.seek(pos + self.length + 1)
-
-        return self
-
-
-class StreamAttributes(MplsObject):
-    """https://github.com/lw/BluRay/wiki/StreamAttributes"""
-
-    length: int
-    stream_coding_type: int | None
-
-    video_format: int | None
-    framerate: int | None
-
-    dynamic_range_type: int | None
-    colorspace: int | None
-
-    cr_flag_and_hdr_plus_flag: int | None
-
-    audio_format: int | None
-    samplerate: int | None
-
-    language_code: str | bytes | None
-    character_code: int | None
-
-    def load(self) -> Self:
-        pos = self._get_pos()
-
-        (self.length,) = self._unpack_byte(1)  # 1 byte - 8 bits
-
-        if self.length != 0:
-            (self.stream_coding_type,) = self._unpack_byte(1)  # 1 byte - 8 bits
-
-            if self.stream_coding_type in {0x01, 0x02, 0x1B, 0xEA}:
-                # byte = "{0:08b}".format(self.mpls.read(1)[0])  # noqa: ERA001
-                # self.video_format = byte[:4], 2)
-                # self.framerate = byte[4:], 2)
-                (video_format_and_framerate,) = self._unpack_byte(1)  # 1 byte - 8 bits
-                self.video_format = video_format_and_framerate >> 4
-                self.framerate = video_format_and_framerate - (self.video_format << 4)
-
-            elif self.stream_coding_type == 0x24:
-                (video_format_and_framerate,) = self._unpack_byte(1)  # 1 byte - 8 bits
-                self.video_format = video_format_and_framerate >> 4
-                self.framerate = video_format_and_framerate - (self.video_format << 4)
-
-                (dynamic_range_type_and_colorspace,) = self._unpack_byte(1)  # 1 byte - 8 bits
-                self.dynamic_range_type = dynamic_range_type_and_colorspace >> 4
-                self.colorspace = dynamic_range_type_and_colorspace - (self.dynamic_range_type << 4)
-
-                (self.cr_flag_and_hdr_plus_flag,) = self._unpack_byte(1)  # 1 byte - 8 bits
-
-            elif self.stream_coding_type in {0x03, 0x04, 0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0xA1, 0xA2}:
-                (audio_format_and_samplerate,) = self._unpack_byte(1)  # 1 byte - 8 bits
-                self.audio_format = audio_format_and_samplerate >> 4
-                self.samplerate = audio_format_and_samplerate - (self.audio_format << 4)
-
-                self.language_code = self.mpls.read(3).decode("utf-8")  # 3 bytes - 24 bits
-
-            elif self.stream_coding_type in {0x90, 0x91}:
-                self.language_code = self.mpls.read(3).decode("utf-8")  # 3 bytes - 24 bits
-
-            elif self.stream_coding_type == 0x92:
-                (self.character_code,) = self._unpack_byte(1)  # 1 byte - 8 bits
-
-                if self.character_code in CHARACTER_CODE:
-                    encoding = CHARACTER_CODE[self.character_code]
-                    self.language_code = self.mpls.read(3).decode(encoding)  # 3 bytes - 24 bits
-                else:
-                    print("WARNING: character_code was not a recognised value", self.character_code)
-                    self.language_code = self.mpls.read(3)  # 3 bytes - 24 bits
-
-        self.mpls.seek(pos + self.length + 1)
-
-        return self
+__all__ = [
+    "AUDIO_FORMAT",
+    "CHARACTER_CODE",
+    "COLOR_SPACE",
+    "DYNAMIC_RANGE_TYPE",
+    "FRAMERATE",
+    "SAMPLE_RATE",
+    "STREAM_CODING_TYPE",
+    "VIDEO_FORMAT",
+    "Angle",
+    "EntryStreams",
+    "PlayItem",
+    "STNTable",
+    "StreamAttributes",
+    "StreamEntry",
+]
 
 
 STREAM_CODING_TYPE: dict[int, str] = {
@@ -142,7 +51,7 @@ STREAM_CODING_TYPE: dict[int, str] = {
 }
 
 VIDEO_FORMAT: dict[int, str] = {
-    1: "480pi",
+    1: "480i",
     2: "576i",
     3: "480p",
     4: "1080i",
@@ -189,86 +98,259 @@ CHARACTER_CODE: dict[int, str] = {
     0x06: "gb2312",
     0x07: "big5",
 }
+"""Text subtitle encodings, as Python codec names."""
 
 
-EntryStreams = list[tuple[StreamEntry, StreamAttributes]]
+_VIDEO_CODING_TYPES = frozenset({0x01, 0x02, 0x1B, 0x20, 0xEA})
+_HEVC_CODING_TYPE = 0x24
+_AUDIO_CODING_TYPES = frozenset({0x03, 0x04, 0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0xA1, 0xA2})
+_GRAPHICS_CODING_TYPES = frozenset({0x90, 0x91})
+_TEXT_SUBTITLE_CODING_TYPE = 0x92
 
 
-class STNTable(MplsObject):
-    """https://github.com/lw/BluRay/wiki/STNTable"""
+@dataclass(frozen=True, slots=True, kw_only=True)
+class StreamEntry:
+    """https://github.com/lw/BluRay/wiki/StreamEntry"""
 
     length: int
-    nb_prim_video_stream_entries: int | None
-    nb_prim_audio_stream_entries: int | None
-    nb_prim_pgs_stream_entries: int | None
-    nb_prim_igs_stream_entries: int | None
-    nb_seco_audio_stream_entries: int | None
-    nb_seco_video_stream_entries: int | None
-    nb_seco_pgs_stream_entries: int | None
-    nb_dv_stream_entries: int | None
-    prim_video_stream_entries: EntryStreams | None
-    prim_audio_stream_entries: EntryStreams | None
-    prim_pgs_stream_entries: EntryStreams | None
-    seco_pgs_stream_entries: EntryStreams | None
-    prim_igs_stream_entries: EntryStreams | None
-    seco_audio_stream_entries: EntryStreams | None
-    seco_video_stream_entries: EntryStreams | None
-    dv_stream_entries: EntryStreams | None
+    stream_type: int
+    ref_to_stream_pid: int | None = None
+    ref_to_sub_path_id: int | None = None
+    """Only set when ``stream_type`` is 0x02, 0x03 or 0x04."""
+    ref_to_sub_clip_id: int | None = None
+    """Only set when ``stream_type`` is 0x02."""
 
-    stream_entries: tuple
+    @classmethod
+    def parse(cls, reader: BinaryReader) -> Self:
+        ref_to_stream_pid: int | None = None
+        ref_to_sub_path_id: int | None = None
+        ref_to_sub_clip_id: int | None = None
 
-    def load(self) -> Self:
-        pos = self._get_pos()
+        with reader.sized_object(1) as length:
+            stream_type = reader.u8()
 
-        (self.length,) = self._unpack_byte(2)  # 2 bytes - 16 bits
+            match stream_type:
+                case 0x01:
+                    ref_to_stream_pid = reader.u16()
+                case 0x02:
+                    ref_to_sub_path_id = reader.u8()
+                    ref_to_sub_clip_id = reader.u8()
+                    ref_to_stream_pid = reader.u16()
+                case 0x03 | 0x04:
+                    ref_to_sub_path_id = reader.u8()
+                    ref_to_stream_pid = reader.u16()
+                case _:
+                    warnings.warn(f"Unknown stream_type: 0x{stream_type:02X}", PyParseBlurayWarning, stacklevel=2)
 
-        if self.length != 0:
-            self.mpls.read(2)  # 2 bytes - 16 bits - Reserved
-            (self.nb_prim_video_stream_entries,) = self._unpack_byte(1)  # 1 byte - 8 bits
-            (self.nb_prim_audio_stream_entries,) = self._unpack_byte(1)  # 1 byte - 8 bits
-            (self.nb_prim_pgs_stream_entries,) = self._unpack_byte(1)  # 1 byte - 8 bits
-            (self.nb_prim_igs_stream_entries,) = self._unpack_byte(1)  # 1 byte - 8 bits
-            (self.nb_seco_audio_stream_entries,) = self._unpack_byte(1)  # 1 byte - 8 bits
-            (self.nb_seco_video_stream_entries,) = self._unpack_byte(1)  # 1 byte - 8 bits
-            (self.nb_seco_pgs_stream_entries,) = self._unpack_byte(1)  # 1 byte - 8 bits
-            (self.nb_dv_stream_entries,) = self._unpack_byte(1)  # 1 byte - 8 bits
-            self.mpls.read(4)  # 4 bytes - 32 bits - Reserved
+        return cls(
+            length=length,
+            stream_type=stream_type,
+            ref_to_stream_pid=ref_to_stream_pid,
+            ref_to_sub_path_id=ref_to_sub_path_id,
+            ref_to_sub_clip_id=ref_to_sub_clip_id,
+        )
 
-            nbs = (
-                self.nb_prim_video_stream_entries,
-                self.nb_prim_audio_stream_entries,
-                self.nb_prim_pgs_stream_entries,
-                self.nb_seco_pgs_stream_entries,
-                self.nb_prim_igs_stream_entries,
-                self.nb_seco_audio_stream_entries,
-                self.nb_seco_video_stream_entries,
-                self.nb_dv_stream_entries,
-            )
 
-            stream_entries: list[EntryStreams] = []
+@dataclass(frozen=True, slots=True, kw_only=True)
+class StreamAttributes:
+    """
+    https://github.com/lw/BluRay/wiki/StreamAttributes
 
-            for nb in nbs:
-                entry_streams: EntryStreams = []
-                for _ in range(nb):
-                    stream_entry = StreamEntry(self.mpls).load()
-                    stream_attributes = StreamAttributes(self.mpls).load()
-                    entry_streams.append((stream_entry, stream_attributes))
-                stream_entries.append(entry_streams)
+    Fields that do not apply to ``stream_coding_type`` are ``None``.
+    """
 
-            (
-                self.prim_video_stream_entries,
-                self.prim_audio_stream_entries,
-                self.prim_pgs_stream_entries,
-                self.seco_pgs_stream_entries,
-                self.prim_igs_stream_entries,
-                self.seco_audio_stream_entries,
-                self.seco_video_stream_entries,
-                self.dv_stream_entries,
-            ) = stream_entries
+    length: int
+    stream_coding_type: int
 
-        self.mpls.seek(pos + self.length + 2)
+    video_format: int | None = None
+    framerate: int | None = None
 
-        return self
+    dynamic_range_type: int | None = None
+    colorspace: int | None = None
+    cr_flag_and_hdr_plus_flag: int | None = None
+    """Raw byte holding ``cr_flag`` and ``hdr_plus_flag`` (HEVC only)."""
+    cr_flag: bool | None = None
+    hdr_plus_flag: bool | None = None
+
+    audio_format: int | None = None
+    samplerate: int | None = None
+
+    language_code: str | None = None
+    character_code: int | None = None
+    """Encoding of the text subtitle stream (see ``CHARACTER_CODE``)."""
+
+    primary_audio_refs: list[int] | None = None
+    """Secondary audio streams only: primary audio streams it can be mixed with."""
+    secondary_audio_refs: list[int] | None = None
+    """Secondary video streams only."""
+    pip_pg_refs: list[int] | None = None
+    """Secondary video streams only."""
+
+    @classmethod
+    def parse(cls, reader: BinaryReader) -> Self:
+        video_format: int | None = None
+        framerate: int | None = None
+        dynamic_range_type: int | None = None
+        colorspace: int | None = None
+        cr_flag_and_hdr_plus_flag: int | None = None
+        audio_format: int | None = None
+        samplerate: int | None = None
+        language_code: str | None = None
+        character_code: int | None = None
+
+        with reader.sized_object(1) as length:
+            stream_coding_type = reader.u8()
+
+            if stream_coding_type in _VIDEO_CODING_TYPES or stream_coding_type == _HEVC_CODING_TYPE:
+                byte = reader.u8()
+                video_format, framerate = byte >> 4, byte & 0x0F
+
+                if stream_coding_type == _HEVC_CODING_TYPE:
+                    byte = reader.u8()
+                    dynamic_range_type, colorspace = byte >> 4, byte & 0x0F
+                    cr_flag_and_hdr_plus_flag = reader.u8()
+
+            elif stream_coding_type in _AUDIO_CODING_TYPES:
+                byte = reader.u8()
+                audio_format, samplerate = byte >> 4, byte & 0x0F
+                language_code = reader.language_code()
+
+            elif stream_coding_type in _GRAPHICS_CODING_TYPES:
+                language_code = reader.language_code()
+
+            elif stream_coding_type == _TEXT_SUBTITLE_CODING_TYPE:
+                character_code = reader.u8()
+                language_code = reader.language_code()
+
+            else:
+                warnings.warn(
+                    f"Unknown stream_coding_type: 0x{stream_coding_type:02X}", PyParseBlurayWarning, stacklevel=2
+                )
+
+        return cls(
+            length=length,
+            stream_coding_type=stream_coding_type,
+            video_format=video_format,
+            framerate=framerate,
+            dynamic_range_type=dynamic_range_type,
+            colorspace=colorspace,
+            cr_flag_and_hdr_plus_flag=cr_flag_and_hdr_plus_flag,
+            cr_flag=None if cr_flag_and_hdr_plus_flag is None else bool(cr_flag_and_hdr_plus_flag & 0x80),
+            hdr_plus_flag=None if cr_flag_and_hdr_plus_flag is None else bool(cr_flag_and_hdr_plus_flag & 0x40),
+            audio_format=audio_format,
+            samplerate=samplerate,
+            language_code=language_code,
+            character_code=character_code,
+        )
+
+
+type EntryStreams = list[tuple[StreamEntry, StreamAttributes]]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class STNTable:
+    """
+    https://github.com/lw/BluRay/wiki/STNTable
+
+    ``seco_pgs`` refers to the Picture-in-Picture PG streams.
+    """
+
+    length: int
+    nb_prim_video_stream_entries: int
+    nb_prim_audio_stream_entries: int
+    nb_prim_pgs_stream_entries: int
+    nb_prim_igs_stream_entries: int
+    nb_seco_audio_stream_entries: int
+    nb_seco_video_stream_entries: int
+    nb_seco_pgs_stream_entries: int
+    nb_dv_stream_entries: int
+    prim_video_stream_entries: EntryStreams
+    prim_audio_stream_entries: EntryStreams
+    prim_pgs_stream_entries: EntryStreams
+    seco_pgs_stream_entries: EntryStreams
+    prim_igs_stream_entries: EntryStreams
+    seco_audio_stream_entries: EntryStreams
+    seco_video_stream_entries: EntryStreams
+    dv_stream_entries: EntryStreams
+
+    @classmethod
+    def parse(cls, reader: BinaryReader) -> Self:
+        with reader.sized_object(2) as length:
+            reader.skip(2)  # 16 bits - reserved
+            nb_prim_video = reader.u8()
+            nb_prim_audio = reader.u8()
+            nb_prim_pgs = reader.u8()
+            nb_prim_igs = reader.u8()
+            nb_seco_audio = reader.u8()
+            nb_seco_video = reader.u8()
+            nb_seco_pgs = reader.u8()
+            nb_dv = reader.u8()
+            reader.skip(4)  # 32 bits - reserved
+
+            # The stream loops do not follow the order of the counters above:
+            # the PiP PG streams come right after the primary PG streams.
+            prim_video = _read_streams(reader, nb_prim_video)
+            prim_audio = _read_streams(reader, nb_prim_audio)
+            prim_pgs = _read_streams(reader, nb_prim_pgs)
+            seco_pgs = _read_streams(reader, nb_seco_pgs)
+            prim_igs = _read_streams(reader, nb_prim_igs)
+
+            # Secondary audio and video streams carry extra reference lists after their attributes.
+            seco_audio: EntryStreams = []
+            for _ in range(nb_seco_audio):
+                entry, attributes = _read_stream(reader)
+                attributes = replace(attributes, primary_audio_refs=_read_refs(reader))
+                seco_audio.append((entry, attributes))
+
+            seco_video: EntryStreams = []
+            for _ in range(nb_seco_video):
+                entry, attributes = _read_stream(reader)
+                secondary_audio_refs = _read_refs(reader)
+                pip_pg_refs = _read_refs(reader)
+                attributes = replace(attributes, secondary_audio_refs=secondary_audio_refs, pip_pg_refs=pip_pg_refs)
+                seco_video.append((entry, attributes))
+
+            dv = _read_streams(reader, nb_dv)
+
+        return cls(
+            length=length,
+            nb_prim_video_stream_entries=nb_prim_video,
+            nb_prim_audio_stream_entries=nb_prim_audio,
+            nb_prim_pgs_stream_entries=nb_prim_pgs,
+            nb_prim_igs_stream_entries=nb_prim_igs,
+            nb_seco_audio_stream_entries=nb_seco_audio,
+            nb_seco_video_stream_entries=nb_seco_video,
+            nb_seco_pgs_stream_entries=nb_seco_pgs,
+            nb_dv_stream_entries=nb_dv,
+            prim_video_stream_entries=prim_video,
+            prim_audio_stream_entries=prim_audio,
+            prim_pgs_stream_entries=prim_pgs,
+            seco_pgs_stream_entries=seco_pgs,
+            prim_igs_stream_entries=prim_igs,
+            seco_audio_stream_entries=seco_audio,
+            seco_video_stream_entries=seco_video,
+            dv_stream_entries=dv,
+        )
+
+
+def _read_stream(reader: BinaryReader) -> tuple[StreamEntry, StreamAttributes]:
+    return StreamEntry.parse(reader), StreamAttributes.parse(reader)
+
+
+def _read_streams(reader: BinaryReader, count: int) -> EntryStreams:
+    return [_read_stream(reader) for _ in range(count)]
+
+
+def _read_refs(reader: BinaryReader) -> list[int]:
+    # A list of 8-bit references, padded to a multiple of 16 bits.
+    count = reader.u8()
+    reader.skip(1)  # 8 bits - reserved
+    refs = [reader.u8() for _ in range(count)]
+
+    if count % 2:
+        reader.skip(1)  # 8 bits - padding
+
+    return refs
 
 
 class Angle(NamedTuple):
@@ -279,63 +361,102 @@ class Angle(NamedTuple):
     ref_to_stcid: int
 
 
-class PlayItem(MplsObject):
-    """https://github.com/lw/BluRay/wiki/PlayItem"""
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PlayItem:
+    """
+    https://github.com/lw/BluRay/wiki/PlayItem
+
+    ``intime`` and ``outtime`` are in 45 kHz ticks.
+    """
 
     length: int
-    clip_information_filename: str | None
-    clip_codec_identifier: str | None
-    misc_flags_1: int | None
-    is_multi_angle: bool | None
-    ref_to_stcid: int | None
-    intime: int | None
-    outtime: int | None
-    uo_mask_table: int | None
-    misc_flags_2: int | None
-    still_mode: int | None
+    clip_information_filename: str
+    clip_codec_identifier: str
+    misc_flags_1: int
+    """Raw 16-bit field holding ``is_multi_angle`` and ``connection_condition``."""
+    is_multi_angle: bool
+    connection_condition: int
+    ref_to_stcid: int
+    intime: int
+    outtime: int
+    uo_mask_table: UOMaskTable
+    misc_flags_2: int
+    """Raw 8-bit field holding ``random_access_flag``."""
+    random_access_flag: bool
+    still_mode: int
     still_time: int | None
+    """Only set when ``still_mode`` is 0x01."""
     nb_angles: int | None
+    """Total number of angles, including this PlayItem's own clip. Only set for multi-angle items."""
     misc_flags_3: int | None
-    angles: list[Angle] | None
-    stn_table: STNTable | None
+    """Raw 8-bit field holding ``is_different_audios`` and ``is_seamless_angle_change``."""
+    is_different_audios: bool | None
+    is_seamless_angle_change: bool | None
+    angles: list[Angle]
+    """The other angles (``nb_angles - 1`` items). The first angle is this PlayItem's own clip, so it is not here."""
+    stn_table: STNTable
 
-    def load(self) -> Self:
-        pos = self._get_pos()
+    @classmethod
+    def parse(cls, reader: BinaryReader) -> Self:
+        with reader.sized_object(2) as length:
+            clip_information_filename = reader.ascii(5)
+            clip_codec_identifier = reader.ascii(4)
 
-        (self.length,) = self._unpack_byte(2)
+            misc_flags_1 = reader.u16()  # 11 bits reserved, 1 bit IsMultiAngle, 4 bits ConnectionCondition
+            is_multi_angle = bool(misc_flags_1 & 0x10)
+            connection_condition = misc_flags_1 & 0x0F
 
-        if self.length != 0:
-            self.clip_information_filename = self.mpls.read(5).decode("utf-8")  # 5 bytes - 40 bits
-            self.clip_codec_identifier = self.mpls.read(4).decode("utf-8")  # 4 bytes - 32 bits
+            ref_to_stcid = reader.u8()
+            intime = reader.u32()
+            outtime = reader.u32()
+            uo_mask_table = UOMaskTable(reader.u64())
+            misc_flags_2 = reader.u8()  # 1 bit PlayItemRandomAccessFlag, 7 bits reserved
 
-            (self.misc_flags_1,) = self._unpack_byte(2)  # 2 bytes - 16 bits - Reserved
-            self.is_multi_angle = bool(self.misc_flags_1 & (1 << 16 - 1 - 11))  # Condition
-
-            (self.ref_to_stcid,) = self._unpack_byte(1)  # 1 byte - 8 bits
-            (self.intime,) = self._unpack_byte(4)  # 4 bytes - 32 bits
-            (self.outtime,) = self._unpack_byte(4)  # 4 bytes - 32 bits
-            (self.uo_mask_table,) = self._unpack_byte(8)  # 8 bytes - 64 bits
-            (self.misc_flags_2,) = self._unpack_byte(1)  # 1 byte - 8 bits
-
-            (self.still_mode,) = self._unpack_byte(1)  # 1 byte - 8 bits
-            if self.still_mode == 0x01:
-                (self.still_time,) = self._unpack_byte(2)  # 2 bytes - 16 bits
+            still_mode = reader.u8()
+            if still_mode == 0x01:
+                still_time = reader.u16()
             else:
-                self.mpls.read(2)  # 2 bytes - 16 bits - Reserved
+                still_time = None
+                reader.skip(2)  # 16 bits - reserved
 
-            if self.is_multi_angle:
-                (self.nb_angles,) = self._unpack_byte(1)  # 1 byte - 8 bits
-                (self.misc_flags_3,) = self._unpack_byte(1)  # 1 byte - 8 bits
-                self.angles = []
+            nb_angles: int | None = None
+            misc_flags_3: int | None = None
+            is_different_audios: bool | None = None
+            is_seamless_angle_change: bool | None = None
+            angles: list[Angle] = []
 
-                for _ in range(self.nb_angles):
-                    clip_info = self.mpls.read(5).decode("utf-8")  # 5 bytes - 40 bits
-                    clip_codec = self.mpls.read(4).decode("utf-8")  # 4 bytes - 32 bits
-                    (ref,) = self._unpack_byte(1)  # 1 byte - 8 bits
-                    self.angles.append(Angle(clip_info, clip_codec, ref))
+            if is_multi_angle:
+                nb_angles = reader.u8()
+                misc_flags_3 = reader.u8()  # 6 bits reserved, 1 bit IsDifferentAudios, 1 bit IsSeamlessAngleChange
+                is_different_audios = bool(misc_flags_3 & 0x02)
+                is_seamless_angle_change = bool(misc_flags_3 & 0x01)
 
-            self.stn_table = STNTable(self.mpls).load()
+                # The first angle is the clip read above.
+                angles.extend(
+                    Angle(reader.ascii(5), reader.ascii(4), reader.u8()) for _ in range(max(nb_angles - 1, 0))
+                )
 
-        self.mpls.seek(pos + self.length + 2)
+            stn_table = STNTable.parse(reader)
 
-        return self
+        return cls(
+            length=length,
+            clip_information_filename=clip_information_filename,
+            clip_codec_identifier=clip_codec_identifier,
+            misc_flags_1=misc_flags_1,
+            is_multi_angle=is_multi_angle,
+            connection_condition=connection_condition,
+            ref_to_stcid=ref_to_stcid,
+            intime=intime,
+            outtime=outtime,
+            uo_mask_table=uo_mask_table,
+            misc_flags_2=misc_flags_2,
+            random_access_flag=bool(misc_flags_2 & 0x80),
+            still_mode=still_mode,
+            still_time=still_time,
+            nb_angles=nb_angles,
+            misc_flags_3=misc_flags_3,
+            is_different_audios=is_different_audios,
+            is_seamless_angle_change=is_seamless_angle_change,
+            angles=angles,
+            stn_table=stn_table,
+        )
